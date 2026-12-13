@@ -118,3 +118,123 @@ CREATE TABLE IF NOT EXISTS soc2_review_queue (
 CREATE INDEX IF NOT EXISTS idx_soc2_review_queue_open
   ON soc2_review_queue (organization_id, status, created_at DESC);
 `;
+
+/**
+ * soc2_policy_versions — one row per generated version of one of the 8 policies
+ * (F1-005 Grounded Policy Drafting Workspace). `policy_key` is the stable
+ * catalogue key (e.g. 'access_control'); `version_number` increments per policy
+ * per org. `clauses` holds the parsed clause objects as JSONB (each with a
+ * stable clause id, heading, body and the artifact ids it cites) so the reading
+ * editor can render the document without a second round-trip, while the
+ * normalized soc2_policy_citations table makes "which clause cites which
+ * artifact" deterministically queryable for the evidence rail. A clause with
+ * zero citations is `uncited`; a version with any uncited clause CANNOT be
+ * approved. `status` is a free-form lifecycle label (draft / in_review /
+ * approved / archived) — the customer never sees 'approved' until the operator
+ * review console transitions it, so drafting here only ever sets 'draft' or,
+ * on submit, 'in_review'.
+ */
+export const SOC2_POLICY_VERSIONS_DDL = `
+CREATE TABLE IF NOT EXISTS soc2_policy_versions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  policy_key text NOT NULL,
+  title text NOT NULL,
+  version_number integer NOT NULL DEFAULT 1,
+  status text NOT NULL DEFAULT 'draft',
+  summary text,
+  clauses jsonb NOT NULL DEFAULT '[]'::jsonb,
+  clause_count integer NOT NULL DEFAULT 0,
+  cited_clause_count integer NOT NULL DEFAULT 0,
+  uncited_clause_count integer NOT NULL DEFAULT 0,
+  citation_coverage numeric(5,4) NOT NULL DEFAULT 0,
+  model text,
+  generated_by uuid,
+  submitted_at timestamptz,
+  approved_by uuid,
+  approved_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT soc2_policy_versions_unique UNIQUE (organization_id, policy_key, version_number)
+);
+CREATE INDEX IF NOT EXISTS idx_soc2_policy_versions_latest
+  ON soc2_policy_versions (organization_id, policy_key, version_number DESC);
+`;
+
+/**
+ * soc2_policy_citations — the grounding ledger: every clause-to-artifact link.
+ * One row per (version, clause, artifact). `control_id` records which control
+ * the cited artifact satisfies; `snippet` is a short human label of the cited
+ * evidence shown in the sticky evidence rail. This is what makes the drafting
+ * "grounded" — a clause with no row here is uncited and blocks approval.
+ */
+export const SOC2_POLICY_CITATIONS_DDL = `
+CREATE TABLE IF NOT EXISTS soc2_policy_citations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  version_id uuid NOT NULL,
+  policy_key text NOT NULL,
+  clause_id text NOT NULL,
+  artifact_id uuid NOT NULL,
+  control_id text,
+  snippet text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT soc2_policy_citations_unique UNIQUE (version_id, clause_id, artifact_id)
+);
+CREATE INDEX IF NOT EXISTS idx_soc2_policy_citations_version
+  ON soc2_policy_citations (organization_id, version_id);
+CREATE INDEX IF NOT EXISTS idx_soc2_policy_citations_artifact
+  ON soc2_policy_citations (organization_id, artifact_id);
+`;
+
+/**
+ * soc2_policy_reviews — the operator review queue for policy approvals. When a
+ * customer approves a draft, the version is NOT marked approved; instead it is
+ * submitted here as 'open' and the version status moves to 'in_review'. A human
+ * operator (review.ts, a separate feature) later transitions it, at which point
+ * the version becomes 'approved' and the customer finally sees the badge. The
+ * liability_assessor flags 'final policy approval' and 'any ready determination'
+ * as human-in-loop-required, which is exactly what this queue enforces.
+ */
+export const SOC2_POLICY_REVIEWS_DDL = `
+CREATE TABLE IF NOT EXISTS soc2_policy_reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  version_id uuid NOT NULL,
+  policy_key text NOT NULL,
+  status text NOT NULL DEFAULT 'open',
+  submitted_by uuid,
+  reason text,
+  resolved_by uuid,
+  resolved_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT soc2_policy_reviews_version_unique UNIQUE (organization_id, version_id)
+);
+CREATE INDEX IF NOT EXISTS idx_soc2_policy_reviews_open
+  ON soc2_policy_reviews (organization_id, status, created_at DESC);
+`;
+
+/**
+ * soc2_auditor_corrections — durable auditor-correction patterns recalled at
+ * draft time. The CEO briefing asks for a "feedback loop where auditor
+ * corrections are used to fine-tune the generation pipeline"; rather than a
+ * fine-tune job, operator corrections are captured here (and mirrored into
+ * @nexus/memory-and-knowledge) and injected into the drafting prompt so the next
+ * draft already reflects them. `policy_key` NULL means the correction applies to
+ * every policy; a set `control_id` scopes it to one control's clauses.
+ */
+export const SOC2_AUDITOR_CORRECTIONS_DDL = `
+CREATE TABLE IF NOT EXISTS soc2_auditor_corrections (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  policy_key text,
+  control_id text,
+  pattern text NOT NULL,
+  guidance text,
+  source text NOT NULL DEFAULT 'operator_review',
+  created_by uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_soc2_auditor_corrections_scope
+  ON soc2_auditor_corrections (organization_id, policy_key);
+`;
