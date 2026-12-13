@@ -238,3 +238,104 @@ CREATE TABLE IF NOT EXISTS soc2_auditor_corrections (
 CREATE INDEX IF NOT EXISTS idx_soc2_auditor_corrections_scope
   ON soc2_auditor_corrections (organization_id, policy_key);
 `;
+
+/**
+ * soc2_gap_runs — one row per gap-analysis run (F1-006 — Gap Analysis &
+ * Remediation Board). A run compares the org's current evidence against the SOC
+ * 2 Trust Service Criteria (the seeded soc2_controls library) and produces a
+ * hero `readiness_score` (0-100), per-control `soc2_gaps`, and prioritized
+ * `soc2_remediation_tasks`. `control_counts` caches the pass/partial/fail tally
+ * for the /gaps hero so the dashboard renders without a re-aggregation. The run
+ * is the anchor the "what changed since last run" delta diffs against the prior
+ * completed run for the same org.
+ */
+export const SOC2_GAP_RUNS_DDL = `
+CREATE TABLE IF NOT EXISTS soc2_gap_runs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  status text NOT NULL DEFAULT 'running',
+  readiness_score integer NOT NULL DEFAULT 0,
+  controls_evaluated integer NOT NULL DEFAULT 0,
+  pass_count integer NOT NULL DEFAULT 0,
+  partial_count integer NOT NULL DEFAULT 0,
+  fail_count integer NOT NULL DEFAULT 0,
+  critical_count integer NOT NULL DEFAULT 0,
+  task_count integer NOT NULL DEFAULT 0,
+  evidence_count integer NOT NULL DEFAULT 0,
+  summary text,
+  model text,
+  triggered_by uuid,
+  trigger_source text NOT NULL DEFAULT 'manual',
+  started_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_soc2_gap_runs_latest
+  ON soc2_gap_runs (organization_id, created_at DESC);
+`;
+
+/**
+ * soc2_gaps — the per-control ledger a run produces. One row per evaluated
+ * control. `status` is pass / partial / fail; `severity` is critical / high /
+ * medium / low / none; `rationale` is a plain-English sentence a non-expert can
+ * act on (the Vanta gripe: "difficult to navigate for someone who is not a
+ * compliance expert"). `cited_artifacts` is the JSONB list of evidence artifact
+ * references the verdict is grounded on, so every finding is auditable. `method`
+ * records whether a deterministic rule or the score_control_gap judgment call
+ * produced the verdict. `is_critical` is set by detect_critical_control_failure
+ * (public S3 bucket, root without MFA) — these drive the red callout + the alert.
+ */
+export const SOC2_GAPS_DDL = `
+CREATE TABLE IF NOT EXISTS soc2_gaps (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  run_id uuid NOT NULL,
+  control_id text NOT NULL,
+  control_title text NOT NULL,
+  status text NOT NULL DEFAULT 'fail',
+  severity text NOT NULL DEFAULT 'medium',
+  is_critical boolean NOT NULL DEFAULT false,
+  rationale text NOT NULL,
+  cited_artifacts jsonb NOT NULL DEFAULT '[]'::jsonb,
+  evidence_count integer NOT NULL DEFAULT 0,
+  method text NOT NULL DEFAULT 'deterministic',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT soc2_gaps_run_control_unique UNIQUE (run_id, control_id)
+);
+CREATE INDEX IF NOT EXISTS idx_soc2_gaps_run
+  ON soc2_gaps (organization_id, run_id, severity);
+`;
+
+/**
+ * soc2_remediation_tasks — the prioritized remediation board a run produces.
+ * One row per fix a failing / partial control needs. `title` + `fix_steps` are
+ * the actionable plan; `suggested_owner_user_id` / `suggested_owner_email` is an
+ * org member resolved from @nexus/organizations-and-teams (org_members joined to
+ * users) so the kanban card can show an owner avatar; `due_date` is derived from
+ * severity (critical items are due sooner). `severity_bucket` (Critical / High /
+ * Medium) is the kanban column. Tasks are regenerated per run but keyed so the
+ * delta can diff a control's remediation state against the prior run.
+ */
+export const SOC2_REMEDIATION_TASKS_DDL = `
+CREATE TABLE IF NOT EXISTS soc2_remediation_tasks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id uuid NOT NULL,
+  run_id uuid NOT NULL,
+  gap_id uuid NOT NULL,
+  control_id text NOT NULL,
+  title text NOT NULL,
+  fix_steps text NOT NULL,
+  severity text NOT NULL DEFAULT 'medium',
+  severity_bucket text NOT NULL DEFAULT 'Medium',
+  status text NOT NULL DEFAULT 'open',
+  is_critical boolean NOT NULL DEFAULT false,
+  suggested_owner_user_id uuid,
+  suggested_owner_email text,
+  suggested_owner_role text,
+  due_date date,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_soc2_remediation_tasks_run
+  ON soc2_remediation_tasks (organization_id, run_id, sort_order);
+`;
