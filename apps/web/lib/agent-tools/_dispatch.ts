@@ -25,6 +25,7 @@
 
 import type { HandlerContext, HandlerResult } from "@nexus/identity-and-access";
 import { handleDraftPolicyFromSnapshot } from "./draft_policy_from_snapshot";
+import { handleRunGapAnalysis } from "./run_gap_analysis";
 
 type Args = Record<string, unknown>;
 
@@ -34,4 +35,5 @@ export const DOMAIN_DISPATCH: Record<
 > = {
   // Build agent appends entries here per CTO-declared new_domain_tool.
   draft_policy_from_snapshot: (ctx, a) => handleDraftPolicyFromSnapshot(ctx, a),
+  run_gap_analysis: (ctx, a) => handleRunGapAnalysis(ctx, a),
 };
