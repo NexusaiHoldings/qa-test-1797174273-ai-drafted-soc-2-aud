@@ -1,65 +1,77 @@
 /**
- * Top Navigation Configuration — substrate-topnav-001 (2026-05-24).
+ * Company navigation configuration for the SOC 2 compliance product.
  *
- * Substrate ships with one nav entry (Home). Each portfolio company's
- * coding pipeline extends this file via F1-001 (per CTO mvp_scope —
- * cto-prompt-nav-requirement-001) to add links to the company's
- * specific feature pages.
+ * The substrate's <TopNav /> reads the NAV_CONFIG export to render the
+ * sticky nav strip: `primary` entries render as top-level links and each
+ * `groups` entry renders as a labeled dropdown menu. Entries flagged
+ * `adminOnly` are filtered out of the public nav and are only rendered
+ * for operator/admin sessions.
  *
- * The substrate's TopNav component reads PRIMARY_NAV_LINKS and renders
- * them in the order declared.
- *
- * Convention:
- *   - Always keep Home as the first entry.
- *   - Group related pages with NavGroup (admin, account, etc.).
- *   - Use relative paths (Next.js route group parens collapse out of
- *     the URL — e.g. apps/web/app/(domain)/configure/page.tsx serves
- *     at /configure).
- *   - Server-only data; no client JS bundled from this file.
+ * Shape is substrate-fixed — extend by appending entries to `primary`
+ * and `groups` only; do not rename the exported types or the export.
  */
 
-export type NavLink = {
-  /** URL path (without route-group parens). */
+export interface NavLink {
+  /** Absolute in-app path the link points to. */
   href: string;
-  /** Visible label. */
+  /** Visible label rendered by <TopNav />. */
   label: string;
-  /** Operator/admin route — TopNav shows it only to admins. */
+  /** When true, hidden from the public nav (operator/admin sessions only). */
   adminOnly?: boolean;
-};
+}
 
-export type NavGroup = {
-  /** Group label (e.g. "Account", "Admin"). */
+export interface NavGroup {
+  /** Visible label for the dropdown trigger. */
   label: string;
-  /** Child links shown inline (flat) inside the group. */
+  /** Links rendered inside the dropdown menu. */
   links: NavLink[];
-};
+  /** When true, the entire group is hidden from the public nav. */
+  adminOnly?: boolean;
+}
 
-export type NavConfig = {
+export interface NavConfig {
   primary: NavLink[];
   groups: NavGroup[];
-};
+}
 
-/**
- * Default substrate configuration: just Home. Agents extending this
- * file should preserve Home as the first entry and append the
- * company-specific paths AFTER it.
- *
- * Example extension by F1-001:
- *   primary: [
- *     { href: "/", label: "Home" },
- *     { href: "/configure", label: "Configure" },
- *     { href: "/shop", label: "Shop" },
- *   ],
- *   groups: [
- *     { label: "Account", links: [
- *       { href: "/account/tier", label: "Tier" },
- *       { href: "/account/reorders", label: "Reorders" },
- *     ]},
- *   ],
- */
 export const NAV_CONFIG: NavConfig = {
   primary: [
-    { href: "/", label: "Home" },
+    { href: "/connect", label: "Connect" },
+    { href: "/policies", label: "Policies" },
+    { href: "/gaps", label: "Gaps" },
   ],
-  groups: [],
+  groups: [
+    {
+      label: "Evidence",
+      links: [
+        { href: "/controls", label: "Controls" },
+        { href: "/drift", label: "Drift" },
+        { href: "/export", label: "Export" },
+      ],
+    },
+    {
+      label: "Integrations",
+      links: [{ href: "/integrations", label: "Jira & Linear" }],
+    },
+    {
+      label: "Resources",
+      links: [{ href: "/cost-calculator", label: "Cost Calculator" }],
+    },
+    {
+      label: "Admin",
+      adminOnly: true,
+      links: [
+        {
+          href: "/admin/review-queue",
+          label: "Review Queue",
+          adminOnly: true,
+        },
+        {
+          href: "/admin/connector-health",
+          label: "Connector Health",
+          adminOnly: true,
+        },
+      ],
+    },
+  ],
 };
