@@ -63,6 +63,26 @@ export const LEGOS: readonly LegoConfig[] = [
   },
   {
     "config": {
+      "tier_ladder": [
+        {
+          "name": "Starter",
+          "price_id": "price_1UmEkw6WMeYkDDIumlSBsA44",
+          "amount": 100000,
+          "interval": "month"
+        },
+        {
+          "name": "Growth",
+          "price_id": "price_1UmEkw6WMeYkDDIuoqFz88Xq",
+          "amount": 200000,
+          "interval": "month"
+        },
+        {
+          "name": "Scale",
+          "price_id": "price_1UmEkw6WMeYkDDIuUPLksls2",
+          "amount": 400000,
+          "interval": "month"
+        }
+      ],
       "default_currency": "usd",
       "enable_proration": true,
       "trial_days": 0
