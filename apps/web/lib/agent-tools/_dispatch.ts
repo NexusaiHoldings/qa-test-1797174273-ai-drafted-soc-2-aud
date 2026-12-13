@@ -37,4 +37,3 @@ export const DOMAIN_DISPATCH: Record<
   draft_policy_from_snapshot: (ctx, a) => handleDraftPolicyFromSnapshot(ctx, a),
   run_gap_analysis: (ctx, a) => handleRunGapAnalysis(ctx, a),
 };
-
